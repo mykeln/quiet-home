@@ -1,0 +1,21 @@
+{
+  "greeting": "Welcome home",
+  "dock": [
+    "com.netflix.ninja",
+    "com.plexapp.android",
+    "frame",
+    "blank"
+  ],
+  "wallpaper": "",
+  "frameMat": false,
+  "artwork": "art/monet.jpg",
+  "artworkCaption": "Claude Monet \u00b7 Water Lilies, 1906",
+  "darkRoomImageGain": 0.65,
+  "solarSchedule": {
+    "latitude": 37.7749,
+    "longitude": -122.4194,
+    "timezone": "America/Los_Angeles",
+    "dayBrightness": 0.12,
+    "nightBrightness": 0.2
+  }
+}
