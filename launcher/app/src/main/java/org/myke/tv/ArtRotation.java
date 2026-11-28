@@ -18,6 +18,7 @@ final class ArtRotation {
     private final List<String> ids=new ArrayList<>();
     private final SharedPreferences saved;
     private final Output output;
+    private final Point size;
     private final ArtRepository repository;
     private final ShuffleHistory history;
     private final ViewingTrail trail;
@@ -29,8 +30,8 @@ final class ArtRotation {
     private long changed;
     private String status="Starting";
     private final Runnable advance=this::next;
-    ArtRotation(Context context,JSONObject config,Output output){
-        this.context=context;this.output=output;repository=new ArtRepository(context);
+    ArtRotation(Context context,JSONObject config,Point size,Output output){
+        this.context=context;this.output=output;this.size=size;repository=new ArtRepository(context);
         JSONArray catalog;
         try(InputStream in=context.getAssets().open("art/catalog.json")){
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;
@@ -80,12 +81,12 @@ final class ArtRotation {
                 int index=trailTarget>=0?ids.indexOf(trail.items.get(trailTarget)):restore&&attempt==0?restoreIndex:selection.choose(ids,previous,failed,random);
                 if(trailTarget>=0&&attempt>0)break;
                 if(index<0)break;
-                try{JSONObject entry=entries.getJSONObject(index);result=ArtRepository.decode(repository.obtain(entry),context.getResources().getDisplayMetrics().widthPixels,context.getResources().getDisplayMetrics().heightPixels,entry.optJSONArray("crop"));chosen=index;break;}
+                try{JSONObject entry=entries.getJSONObject(index);result=ArtRepository.decode(repository.obtain(entry),size.x,size.y,entry.optJSONArray("crop"));chosen=index;break;}
                 catch(Exception e){failed.add(ids.get(index));android.util.Log.w("QuietHome","Artwork unavailable "+ids.get(index),e);}
             }
             // Always show the bundled art if first-run network access fails.
             if(result==null&&resume){
-                try(InputStream in=context.getAssets().open("art/monet.jpg")){BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.ARGB_8888;o.inSampleSize=context.getResources().getDisplayMetrics().widthPixels>1920?1:2;result=BitmapFactory.decodeStream(in,null,o);}catch(Exception ignored){}
+                try(InputStream in=context.getAssets().open("art/monet.jpg")){BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.ARGB_8888;o.inSampleSize=size.x>1920?1:2;result=BitmapFactory.decodeStream(in,null,o);}catch(Exception ignored){}
             }
             final Bitmap bitmap=result;final int index=chosen;
             handler.post(()->{

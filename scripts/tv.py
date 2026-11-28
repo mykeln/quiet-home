@@ -29,12 +29,11 @@ def screenshot(d, path):
 def push(d, local, remote):
     data = Path(local).read_bytes()
     temp = remote+'.b64'
-    shell(d, 'printf %s '+shlex.quote('')+' > '+shlex.quote(temp))
+    shell(d, ': > '+shlex.quote(remote))
     encoded = base64.b64encode(data).decode()
     for i in range(0,len(encoded),48000):
-        shell(d, 'printf %s '+shlex.quote(encoded[i:i+48000])+' >> '+shlex.quote(temp))
+        shell(d, 'printf %s '+shlex.quote(encoded[i:i+48000])+' > '+shlex.quote(temp)+' && base64 -d '+shlex.quote(temp)+' >> '+shlex.quote(remote))
         if i % 480000 == 0: print(f'Transferred {i}/{len(encoded)} base64 bytes', flush=True)
-    shell(d, 'base64 -d '+shlex.quote(temp)+' > '+shlex.quote(remote))
     actual = shell(d, 'md5sum '+shlex.quote(remote)).split()[0]
     expected = hashlib.md5(data).hexdigest()
     if actual != expected: raise RuntimeError(f'MD5 mismatch: {actual} != {expected}')

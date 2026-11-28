@@ -6,13 +6,13 @@ Quiet Home replaces the stock Google TV home screen with full-screen artwork. Tu
 
 This repository combines a small native Android TV launcher with Python ADB tools for inspecting your TV, reversibly disabling unwanted packages, installing the launcher, and restoring the original setup.
 
-Built and tested on a **65-inch Sony BRAVIA A80J running Android 10 / API 29**. Other BRAVIA models may have different packages, input behavior, and display limits. This is a hands-on project, not a universal one-click debloater.
+Built on a **65-inch Sony BRAVIA A80J running Android 10 / API 29** and updated for its **Android 12 / API 31** firmware. Other BRAVIA models may have different packages, input behavior, and display limits. This is a hands-on project, not a universal one-click debloater.
 
 ## What it does
 
 - **Artwork as Home.** Full-screen art replaces the stock launcher and returns after boot or wake on the tested TV.
 - **A large rotating collection.** The current catalog contains 878 works, with a new work every ten minutes and persistent shuffle history to avoid repeats within a cycle.
-- **4K rendering.** Supports a 3840×2160 artwork surface when the TV's Android display configuration allows it. Of the current catalog, 636 works support a native 4K crop; all accepted crops are at least 1080p.
+- **4K rendering.** Draws artwork into a surface sized to the panel's native mode (3840×2160 on the tested TV), even when the firmware caps Android's UI at 1920×1080. Of the current catalog, 636 works support a native 4K crop; all accepted crops are at least 1080p.
 - **Art-only brightness.** Manual presets, an extra-dark Night mode for a pitch-black room, and a local sunrise/sunset schedule. The app does not rewrite HDMI picture profiles.
 - **Simple remote controls.** Left/Right navigate paintings; OK opens artwork controls, Inputs, and Settings.
 - **A lightweight runtime.** Still images, no blur or video, and a bounded 256 MiB image cache. Uncached artwork downloads directly from its source; the Mac does not need to remain on.
@@ -83,7 +83,7 @@ Save the remaining inventory/settings outputs in that same folder. Before experi
 
 Review the installed packages by purpose: manufacturer telemetry, promotional/content services, duplicate background services, preloaded apps, and streaming apps. Package names and dependencies differ between Sony models, so this repository deliberately does not apply a blanket disable list.
 
-Decide which streaming apps, voice assistant, Chromecast, Miracast, AirPlay, and update services you want to keep. Leave hardware services and packages you cannot identify enabled.
+Decide which streaming apps, voice assistant, Chromecast, Miracast, AirPlay, and update services you want to keep. Firmware updates can change display limits and install rules underneath Quiet Home; on the tested A80J, the update packages were `com.sony.dtv.systemupdate`, `com.sony.dtv.update`, and `com.sony.dtv.otaurlprovisioning`. Leave hardware services and packages you cannot identify enabled.
 
 Once your backup and change journal exist, disable a reviewed package with:
 
@@ -133,7 +133,13 @@ After confirming the app works, select it as the default Home:
 
 On the tested A80J, the stock launcher and setup wizard could reclaim Home. If that happens, identify the relevant packages on your TV and disable them through the journaled workflow **after** verifying Quiet Home can open. Do not copy launcher package names from another model without checking them.
 
-A 4K panel can still run Android's app surface at 1080p. The original TV required a 3840×2160 size override and density 640. Treat those as device-specific settings: back up the current values, verify screenshots and navigation, and keep `./restore-display.sh` available. They are global Android display overrides, not an artwork-only switch.
+A 4K panel can still run Android's app surface at 1080p. Quiet Home doesn't need a display override for 4K artwork: it renders into a panel-sized `SurfaceView` buffer that the compositor maps 1:1 to the panel. On MediaTek BRAVIA firmware, a 4K layer switches SurfaceFlinger's framebuffer to 4K, and switching back to 1080p leaves every app and HDMI input drawn into the top-left quarter of the screen. Quiet Home's background service therefore keeps one transparent panel-sized overlay on screen so the framebuffer stays at 4K. This is why it needs the display-over-other-apps permission. Don't apply `wm size` or `wm density` overrides. On Android 12 BRAVIA firmware, the UI is capped at 1920×1080, so a leftover density override enlarges every menu past the screen edge. `./restore-display.sh` clears overrides saved from an earlier setup.
+
+To check native resolution on your panel, show the test pattern and look closely: the top-left 1-pixel lines are only distinct at native 4K. Any remote key returns to artwork. Screenshots cannot verify this, because `screencap` records the 1080p UI space.
+
+```sh
+.venv/bin/python scripts/tv.py shell 'am start -n org.myke.tv/.MainActivity --ez resolutionTest true'
+```
 
 ## Everyday use
 

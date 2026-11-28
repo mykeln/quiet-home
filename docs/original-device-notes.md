@@ -56,9 +56,9 @@ Replace the package ID with the one in `package-audit.csv`. Run **one `pm` comma
 ./build-and-install.sh
 ```
 
-The local toolchain is JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, SDK 35/build-tools 35.0.0, and AndroidX RecyclerView 1.3.2. The app's **minSdk and targetSdk are 29**, matching the TV's Android 10 runtime. Build dependencies download on the Mac; the launcher uses INTERNET permission to fetch museum images on demand.
+The local toolchain is JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, SDK 35/build-tools 35.0.0, and AndroidX RecyclerView 1.3.2. The app's **minSdk is 29 and targetSdk is 31**, matching the TV's Android 12 runtime. Android 12's Play Protect blocks a fresh sideload of the earlier API 29 build as "built for an older version of Android". Build dependencies download on the Mac; the launcher uses INTERNET permission to fetch museum images on demand.
 
-The script builds a debug APK, transfers it using base64 shell chunks, verifies MD5, installs it with `pm install -r`, grants its wake-handler permission, launches it, sends a D-pad key, and saves `screenshots/launcher-installed.png`. Inspect that screenshot after each build. It deliberately does not change the default Home or disable the stock launcher during ordinary updates.
+The script builds a debug APK, transfers it using base64 shell chunks decoded one at a time (the TV can't decode a whole APK within one ADB read timeout), verifies MD5, installs it with `pm install -r`, grants its wake-handler permission, launches it, sends a D-pad key, and saves `screenshots/launcher-installed.png`. Inspect that screenshot after each build. It deliberately does not change the default Home or disable the stock launcher during ordinary updates.
 
 The build output is `launcher/app/build/outputs/apk/debug/app-debug.apk`. Keep the same Mac debug signing key when updating; a different key requires a signing migration or removing this custom app first.
 
@@ -79,7 +79,7 @@ The Home conflict is resolved by disabling both competing packages, with each co
 
 These changes are already applied and included in the restore journal. Google TV setup/sign-in screens are unavailable while its setup wizard is disabled. Re-enable `com.google.android.tungsten.setupwraith` if that setup flow is needed; it may intercept Home again until disabled. Android 10 permits shell changes to whole packages but rejects changes to individual components of non-test packages, which explains the earlier failed component-only attempt ([Android source](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android10-release/services/core/java/com/android/server/pm/PackageManagerService.java)). Keep Sony settings, TV input framework, and fallback Home enabled.
 
-This configures normal Home behavior; it is not kiosk mode and cannot guarantee survival of a factory reset or firmware changes. Update services have not been disabled. Apps, Settings, and HDMI inputs remain usable.
+This configures normal Home behavior; it is not kiosk mode and cannot guarantee survival of a factory reset or firmware changes. Update services were not disabled at first, and the TV installed Android 12 on its own. On 2026-11-28, `com.sony.dtv.systemupdate`, `com.sony.dtv.update`, and `com.sony.dtv.otaurlprovisioning` were disabled through the change journal; `./restore.sh` re-enables them. Apps, Settings, and HDMI inputs remain usable.
 
 To preview the installed launcher without changing Home:
 
@@ -103,7 +103,7 @@ Edit `launcher/app/src/main/assets/config.json`, then run `./build-and-install.s
 - `frameMat`: keep `false` for the current full-screen crop. Catalog images are cropped to 16:9 during decoding; complete-image mats would require changing the decoder as well.
 - `artworkCaption`: accessibility description; not displayed over the art.
 
-The old `greeting`, `dock`, and `wallpaper` keys are retained for the archived launcher but are unused by the artwork-only Home. Its artwork is its wallpaper. There is no clock, dock, network polling, blur, or video. A single delayed callback changes the painting every 10 minutes while artwork is visible. Images use ARGB8888 colour and are decoded/cropped on a worker thread. A small foreground service receives screen-on broadcasts and returns to artwork once, 1.5 seconds after wake. It has no polling, network work, or wake lock. The display-over-other-apps permission allows this background launch under Android 10’s [background activity rules](https://developer.android.com/guide/components/activities/background-starts); the app draws no overlay. The service starts at boot and when Home opens. HDMI-CEC settings remain unchanged.
+The old `greeting`, `dock`, and `wallpaper` keys are retained for the archived launcher but are unused by the artwork-only Home. Its artwork is its wallpaper. There is no clock, dock, network polling, blur, or video. A single delayed callback changes the painting every 10 minutes while artwork is visible. Images use ARGB8888 colour and are decoded/cropped on a worker thread. A small foreground service receives screen-on broadcasts and returns to artwork once, 1.5 seconds after wake. It has no polling, network work, or wake lock. The display-over-other-apps permission allows this background launch under Android’s [background activity rules](https://developer.android.com/guide/components/activities/background-starts). The same service draws the transparent 4K framebuffer hold described under “4K display override”. The service starts at boot and when Home opens. HDMI-CEC settings remain unchanged.
 
 The app keeps the screen awake while artwork is visible; this is not Samsung firmware or a low-power panel mode. Sony’s own power/energy settings still apply.
 
@@ -173,6 +173,10 @@ Outfit is bundled under the SIL Open Font License; see `launcher/app/src/main/as
 Claude Monet, *Water Lilies* (1906), comes from the [Art Institute of Chicago](https://www.artic.edu/artworks/16568). Its API identifies the artwork as public domain; the CC0 metadata and image identifier are preserved in `assets/art/source.json`. The bundled fallback now uses a 3840-pixel source image. App banners come from the installed applications.
 
 ## 4K display override
+
+**Superseded after the Android 12 firmware update (build `STT2.230505.001.S136`, June 2026).** That firmware caps the Android UI at 1920×1080: `wm size 3840x2160` is accepted but WindowManager keeps a 1920×1080 base size. The leftover density 640 then doubled every UI element, pushing Settings menus off-screen. Both overrides were reset on 2026-11-28. Quiet Home now renders artwork into a 3840×2160 `SurfaceView` buffer instead; SurfaceFlinger reported that layer at source crop and display frame `[0 0 3840 2160]`, composed into a 3840×2160 framebuffer, with the UI at 1920×1080.
+
+The firmware's "[4K/2K UI Coexist]" logic enlarges the framebuffer to 4K while any 4K layer exists and shrinks it to 1080p when none remain. The shrink leaves `displaySpace content` at 1920×1080 on a 3840×2160 panel, so HDMI inputs and every app occupy the top-left quarter until the display is reconfigured. It reproduced on every art→HDMI and art→Settings transition. `ArtWakeService` now keeps a transparent 3840×2160 overlay (`PanelFramebufferHold`) attached, so the framebuffer never shrinks. With it, the mapping stayed `3840x2160` through art→HDMI→art→Settings→HDMI, standby/wake, and a full reboot (2026-11-28). To repair a stuck mapping by hand, run `wm size 1280x720` and then `wm size reset`. The history below describes the Android 10 setup.
 
 The current global overrides are size `3840x2160` and density `640`. These affect Android app rendering and UI; they do not edit Sony picture profiles or HDMI source resolution. The original size, density, display service, window service, and SurfaceFlinger state are saved in `backups/4k-before/`.
 
