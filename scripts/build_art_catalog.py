@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate reviewed local originals and build a mixed bundled/on-demand catalog."""
+"""Validate reviewed local originals and build the launcher catalog; encode_art_4k turns them into 4K stills."""
 import hashlib,json,re,shutil
 from pathlib import Path
 from PIL import Image
@@ -18,10 +18,6 @@ for entry in entries:
  entry['usable16x9Width']=int(usable)
  assert entry.get('bundled') or entry['url'].startswith('https://'),ident
  if entry.get('bundled'):bundled.add(ident);verified.append((path,entry))
-# Only the offline seed collection goes into the APK. The rest download on demand.
-target=ROOT/'launcher/app/src/main/assets/art/collection';target.mkdir(exist_ok=True)
-for path,entry in verified:shutil.copy2(path,target/path.name)
-for old in target.glob('*.jpg'):
- if old.stem not in bundled:old.unlink()
+shutil.rmtree(ROOT/'launcher/app/src/main/assets/art/collection',ignore_errors=True)
 (ROOT/'launcher/app/src/main/assets/art/catalog.json').write_text(json.dumps(entries,ensure_ascii=False,indent=2)+'\n')
-print(f'Validated {len(entries)} originals; {len(bundled)} bundled, {len(entries)-len(bundled)} on demand; usable crops >=1920×1080')
+print(f'Validated {len(entries)} originals; usable crops >=1920×1080')

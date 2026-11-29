@@ -12,24 +12,25 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.*;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import org.json.JSONObject;
 import java.util.ArrayList;
-import java.io.InputStream;
+import java.io.File;
 
 /** A still-image Home screen with local solar scheduling and no network requests. */
 public class FrameActivity extends Activity {
     private static final float NIGHT_LEVEL=.01f;
     private static final float NIGHT_IMAGE_GAIN=.25f;
-    private Bitmap art;
     private ArtRotation rotation;
-    private boolean mat;
     private AlertDialog menu;
     private float artBrightness=-1f;
     private ArtSchedule artSchedule;
     private boolean automatic;
     private SurfaceView artwork;
-    private Point artSize;
+    private View dimming;
+    private VideoPlaneArt videoPlane;
+    private VideoPlaneArt.Source currentArt;
     private boolean resolutionTest;
     private float imageGain=1f, darkRoomImageGain=.5f;
 
@@ -45,56 +46,28 @@ public class FrameActivity extends Activity {
             artBrightness=level;applyBrightness(getWindow(),level);
             if(menu!=null&&menu.isShowing()&&menu.getWindow()!=null)applyBrightness(menu.getWindow(),level);
         });
-        mat=config.optBoolean("frameMat",false);
-        artSize=PanelFramebufferHold.panelSize(this);
-        try(InputStream in=getAssets().open("art/monet.jpg")){
-            BitmapFactory.Options options=new BitmapFactory.Options();
-            options.inPreferredConfig=Bitmap.Config.ARGB_8888;options.inSampleSize=artSize.x>1920?1:2;
-            art=BitmapFactory.decodeStream(in,null,options);
-        }catch(Exception e){android.util.Log.e("QuietHome","Fallback art unavailable",e);}
         artwork=new SurfaceView(this);
-        artwork.getHolder().setFixedSize(artSize.x,artSize.y);
-        artwork.getHolder().addCallback(new SurfaceHolder.Callback(){
-            @Override public void surfaceCreated(SurfaceHolder holder){drawArtwork();}
-            @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){drawArtwork();}
-            @Override public void surfaceDestroyed(SurfaceHolder holder){}
-        });
         artwork.setContentDescription(config.optString("artworkCaption","Artwork"));
-        setContentView(artwork);
-        resolutionTest=getIntent().getBooleanExtra("resolutionTest",false);
-        rotation=new ArtRotation(this,config,artSize,(bitmap,caption)->{
-            art=bitmap;
-            artwork.setContentDescription(caption);drawArtwork();
+        videoPlane=new VideoPlaneArt(artwork);
+        dimming=new View(this);
+        FrameLayout layout=new FrameLayout(this);
+        layout.setBackgroundColor(Color.BLACK);
+        layout.addView(artwork,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT));
+        layout.addView(dimming,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(layout);
+        currentArt=ArtRotation.fallback(this);
+        rotation=new ArtRotation(this,config,(art,caption)->{
+            currentArt=art;artwork.setContentDescription(caption);
+            if(!resolutionTest)videoPlane.show(art);
         });
+        showResolutionTest(getIntent().getBooleanExtra("resolutionTest",false));
     }
-    private final Paint artPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    private final RectF destination=new RectF();
-    private void drawArtwork(){
-        SurfaceHolder holder=artwork.getHolder();
-        if(holder.getSurface()==null||!holder.getSurface().isValid())return;
-        Canvas canvas=holder.lockHardwareCanvas();
-        try{
-            int w=canvas.getWidth(),h=canvas.getHeight();
-            if(resolutionTest){drawResolutionTest(canvas,w,h);return;}
-            canvas.drawColor(mat?0xffd9d5ca:Color.BLACK);
-            if(art==null)return;
-            float margin=mat?h*.09f:0;
-            float scale=mat?Math.min((w-2*margin)/art.getWidth(),(h-2*margin)/art.getHeight())
-                :Math.max((float)w/art.getWidth(),(float)h/art.getHeight());
-            float aw=art.getWidth()*scale,ah=art.getHeight()*scale;
-            destination.set((w-aw)/2,(h-ah)/2,(w+aw)/2,(h+ah)/2);
-            canvas.drawBitmap(art,null,destination,artPaint);
-            if(imageGain<1f)canvas.drawColor(Color.argb(Math.round(255*(1f-imageGain)),0,0,0));
-        }finally{holder.unlockCanvasAndPost(canvas);}
-    }
-    /** Left half: 1-pixel lines, which survive only at native panel resolution. Right half: 2-pixel lines for comparison. */
-    private static void drawResolutionTest(Canvas canvas,int w,int h){
-        canvas.drawColor(Color.BLACK);
-        Paint white=new Paint();white.setColor(Color.WHITE);
-        for(int x=0;x<w/2;x+=2)canvas.drawRect(x,0,x+1,h/2,white);
-        for(int y=h/2;y<h;y+=2)canvas.drawRect(0,y,w/2,y+1,white);
-        for(int x=w/2;x<w;x+=4)canvas.drawRect(x,0,x+2,h/2,white);
-        for(int y=h/2;y<h;y+=4)canvas.drawRect(w/2,y,w,y+2,white);
+    /** Plays the 1-pixel line still pushed with the artwork; the lines resolve only at native panel resolution. */
+    private void showResolutionTest(boolean show){
+        resolutionTest=show;
+        File pattern=new File(ArtRotation.stillsDirectory(this),"resolution-test.mp4");
+        if(show&&pattern.isFile())videoPlane.show(VideoPlaneArt.file(pattern));
+        else{resolutionTest=false;if(currentArt!=null)videoPlane.show(currentArt);}
     }
     @Override protected void onResume(){super.onResume();rotation.start();if(automatic)artSchedule.start();else applyBrightness(getWindow(),artBrightness);hideSystemBars();}
     @Override protected void onPause(){rotation.stop();artSchedule.stop();applyBrightness(getWindow(),-1f);super.onPause();}
@@ -105,12 +78,12 @@ public class FrameActivity extends Activity {
         if(window==getWindow()){
             float next=level<0?1f:Math.abs(level-NIGHT_LEVEL)<.001f?NIGHT_IMAGE_GAIN:
                 darkRoomImageGain+(1f-darkRoomImageGain)*Math.max(0f,Math.min(1f,(level-.04f)/.31f));
-            if(Math.abs(next-imageGain)>.001f){imageGain=next;if(artwork!=null)drawArtwork();}
+            if(Math.abs(next-imageGain)>.001f){imageGain=next;if(dimming!=null)dimming.setBackgroundColor(Color.argb(Math.round(255*(1f-imageGain)),0,0,0));}
         }
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)hideSystemBars();}
     private void hideSystemBars(){getWindow().getDecorView().setSystemUiVisibility(5894);}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);closeMenu();hideSystemBars();resolutionTest=intent.getBooleanExtra("resolutionTest",false);drawArtwork();}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);closeMenu();hideSystemBars();showResolutionTest(intent.getBooleanExtra("resolutionTest",false));}
     private void closeMenu(){if(menu!=null){menu.dismiss();menu=null;}}
     private void showMenu(String title,String[] labels,android.content.DialogInterface.OnClickListener action){
         closeMenu();
@@ -173,7 +146,7 @@ public class FrameActivity extends Activity {
     }
     private void launch(Intent intent){try{startActivity(intent);}catch(Exception e){Toast.makeText(this,"Unavailable on this TV",Toast.LENGTH_LONG).show();}}
     @Override public boolean onKeyDown(int key,KeyEvent event){
-        if(resolutionTest){resolutionTest=false;drawArtwork();return true;}
+        if(resolutionTest){showResolutionTest(false);return true;}
         if((menu==null||!menu.isShowing())&&(key==KeyEvent.KEYCODE_DPAD_RIGHT||key==KeyEvent.KEYCODE_DPAD_LEFT)){
             if(event.getRepeatCount()==0){if(key==KeyEvent.KEYCODE_DPAD_RIGHT)rotation.next();else rotation.previous();}
             return true;
@@ -183,6 +156,6 @@ public class FrameActivity extends Activity {
         if(key==KeyEvent.KEYCODE_BACK){closeMenu();return true;}
         return super.onKeyDown(key,event);
     }
-    @Override public void dump(String prefix,java.io.FileDescriptor fd,java.io.PrintWriter writer,String[] args){super.dump(prefix,fd,writer,args);writer.println("Artwork bitmap="+(art==null?"none":art.getWidth()+"x"+art.getHeight())+" surface="+artSize.x+"x"+artSize.y+" ui="+getResources().getDisplayMetrics().widthPixels+"x"+getResources().getDisplayMetrics().heightPixels+" resolutionTest="+resolutionTest);writer.println("Art brightness automatic="+automatic+" window="+getWindow().getAttributes().screenBrightness+" imageGain="+imageGain);if(artSchedule!=null)artSchedule.dump(writer);if(rotation!=null)rotation.dump(writer);}
-    @Override protected void onDestroy(){if(rotation!=null)rotation.destroy();if(artSchedule!=null)artSchedule.stop();closeMenu();super.onDestroy();if(art!=null)art.recycle();}
+    @Override public void dump(String prefix,java.io.FileDescriptor fd,java.io.PrintWriter writer,String[] args){super.dump(prefix,fd,writer,args);writer.println("Artwork videoPlane="+videoPlane.status()+" ui="+getResources().getDisplayMetrics().widthPixels+"x"+getResources().getDisplayMetrics().heightPixels+" resolutionTest="+resolutionTest);writer.println("Art brightness automatic="+automatic+" window="+getWindow().getAttributes().screenBrightness+" imageGain="+imageGain);if(artSchedule!=null)artSchedule.dump(writer);if(rotation!=null)rotation.dump(writer);}
+    @Override protected void onDestroy(){if(rotation!=null)rotation.destroy();if(artSchedule!=null)artSchedule.stop();closeMenu();videoPlane.destroy();super.onDestroy();}
 }

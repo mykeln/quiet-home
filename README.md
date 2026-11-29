@@ -12,10 +12,10 @@ Built on a **65-inch Sony BRAVIA A80J running Android 10 / API 29** and updated 
 
 - **Artwork as Home.** Full-screen art replaces the stock launcher and returns after boot or wake on the tested TV.
 - **A large rotating collection.** The current catalog contains 878 works, with a new work every ten minutes and persistent shuffle history to avoid repeats within a cycle.
-- **4K rendering.** Draws artwork into a surface sized to the panel's native mode (3840×2160 on the tested TV), even when the firmware caps Android's UI at 1920×1080. Of the current catalog, 636 works support a native 4K crop; all accepted crops are at least 1080p.
+- **Native 4K artwork.** Each work is pre-encoded on the Mac as a 3840×2160 HEVC still and shown through the TV's hardware decoder on its video plane, even though the firmware caps Android's UI at 1920×1080. Of the current catalog, 636 works have a native 4K crop; the rest are upscaled from crops of at least 1080p.
 - **Art-only brightness.** Manual presets, an extra-dark Night mode for a pitch-black room, and a local sunrise/sunset schedule. The app does not rewrite HDMI picture profiles.
 - **Simple remote controls.** Left/Right navigate paintings; OK opens artwork controls, Inputs, and Settings.
-- **A lightweight runtime.** Still images, no blur or video, and a bounded 256 MiB image cache. Uncached artwork downloads directly from its source; the Mac does not need to remain on.
+- **A lightweight runtime.** One decoded still at a time, no blur or animation, and no network requests: the encoded collection (about 1.6 GB) lives on the TV, so the Mac does not need to remain on.
 - **Reversible debloating.** Disable selected packages for the current user, record each change, and re-enable them later. System packages are not uninstalled.
 
 The goal is the experience of art on the wall. Software cannot give a BRAVIA a matte coating or Samsung's panel hardware, and this project does not disable OLED protection features.
@@ -114,11 +114,17 @@ Retrieve the artwork originals and prepare the catalog:
 ```sh
 .venv/bin/python scripts/fetch_art_sources.py
 .venv/bin/python scripts/build_art_catalog.py
+swiftc -O scripts/encode_art_4k.swift -o .tools/encode_art_4k
+.tools/encode_art_4k launcher/app/src/main/assets/art/catalog.json art-curation/images art-4k --pattern
+.tools/encode_art_4k launcher/app/src/main/assets/art/catalog.json art-curation/images art-4k
 gradle -p launcher assembleDebug
 .venv/bin/python scripts/install.py
+.venv/bin/python scripts/push_art_4k.py
 ```
 
-The artwork fetch downloads several GB and verifies each file against the catalog's SHA-256. A changed or unavailable museum URL requires review. Modern artwork retains its copyright labels; source availability does not grant redistribution rights. The repository includes a public-domain Monet fallback, but excludes the downloaded collection images.
+`encode_art_4k` (macOS, AVFoundation) frames each work with its catalog crop and a centred 16:9 crop, scales it to 3840×2160, and writes a one-frame 10-bit HEVC file tagged BT.709 at quality 0.7 (41.8–49 dB PSNR on sampled works). It skips files that already exist. `push_art_4k.py` streams missing or changed stills to the TV over the LAN with `nc` and verifies them by size; it refuses to leave less than 300 MB free.
+
+The artwork fetch downloads several GB and verifies each file against the catalog's SHA-256. A changed or unavailable museum URL requires review. Modern artwork retains its copyright labels; source availability does not grant redistribution rights. The repository includes a public-domain Monet and its 4K still (`assets/art/fallback-4k.mp4`), shown until the collection is pushed; it excludes the downloaded collection images and their encoded stills.
 
 The installer updates the app, grants its display-over-other-apps permission for the wake behavior, launches it, sends Home, and saves `screenshots/launcher-installed.png`. Inspect that screenshot. The convenience `./build-and-install.sh` performs the catalog/build/install steps using the original machine's `.tools` paths; adjust those paths if using it elsewhere.
 
@@ -133,7 +139,7 @@ After confirming the app works, select it as the default Home:
 
 On the tested A80J, the stock launcher and setup wizard could reclaim Home. If that happens, identify the relevant packages on your TV and disable them through the journaled workflow **after** verifying Quiet Home can open. Do not copy launcher package names from another model without checking them.
 
-A 4K panel can still run Android's app surface at 1080p. Quiet Home doesn't need a display override for 4K artwork: it renders into a panel-sized `SurfaceView` buffer that the compositor maps 1:1 to the panel. On MediaTek BRAVIA firmware, a 4K layer switches SurfaceFlinger's framebuffer to 4K, and switching back to 1080p leaves every app and HDMI input drawn into the top-left quarter of the screen. Quiet Home's background service therefore keeps one transparent panel-sized overlay on screen so the framebuffer stays at 4K. This is why it needs the display-over-other-apps permission. Don't apply `wm size` or `wm density` overrides. On Android 12 BRAVIA firmware, the UI is capped at 1920×1080, so a leftover density override enlarges every menu past the screen edge. `./restore-display.sh` clears overrides saved from an earlier setup.
+A 4K panel can still run Android's app surface at 1080p. Quiet Home gets native 4K from the video plane instead of the graphics framebuffer; see [ADR 0001](docs/adr/0001-render-artwork-on-the-video-plane.md) for why 4K graphics layers are unusable on this firmware. Don't apply `wm size` or `wm density` overrides. On Android 12 BRAVIA firmware, the UI is capped at 1920×1080, so a leftover density override enlarges every menu past the screen edge. `./restore-display.sh` clears overrides saved from an earlier setup.
 
 To check native resolution on your panel, show the test pattern and look closely: the top-left 1-pixel lines are only distinct at native 4K. Any remote key returns to artwork. Screenshots cannot verify this, because `screencap` records the 1080p UI space.
 
@@ -161,7 +167,7 @@ Edit [`art-curation/selection.json`](art-curation/selection.json), then regenera
 
 The current selection combines 43 works by nine requested modern artists with public-domain/open-access abstraction, landscapes, horizons, architectural views, works on paper, and a smaller set of photographs. Source pages, image dimensions, hashes, crop bounds, and rights labels are recorded per entry. Full-screen presentation crops non-widescreen works.
 
-At ten minutes per work, 878 works provide about **146 hours of display time per complete shuffle**. Deliberately revisiting with Left can repeat a work. Twenty-one seed images are bundled during the build; the rest download on demand into the bounded cache.
+At ten minutes per work, 878 works provide about **146 hours of display time per complete shuffle**. Deliberately revisiting with Left can repeat a work. Works whose stills have not been pushed to the TV are skipped.
 
 The catalog-generation scripts preserve the original curation workflow, but some require local museum metadata and review files excluded from Git. For an ordinary build, use the checked-in selection and `fetch_art_sources.py`.
 

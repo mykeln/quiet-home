@@ -4,10 +4,9 @@ import android.app.*;
 import android.content.*;
 import android.os.*;
 
-/** Receives screen events and holds the panel framebuffer at native resolution; never polls or holds a wake lock. */
+/** Receives screen events; never polls, holds a wake lock, or draws an overlay. */
 public class ArtWakeService extends Service {
     private final Handler handler=new Handler();
-    private PanelFramebufferHold framebuffer;
     private final Runnable showArt=()->{
         PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
         if(power.isInteractive())startActivity(new Intent(this,MainActivity.class)
@@ -28,10 +27,8 @@ public class ArtWakeService extends Service {
             .setContentText("Show artwork when the TV wakes").setOngoing(true).build());
         IntentFilter filter=new IntentFilter(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_SCREEN_OFF);
         registerReceiver(screen,filter);
-        framebuffer=new PanelFramebufferHold(this);framebuffer.attach();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){return START_STICKY;}
     @Override public IBinder onBind(Intent intent){return null;}
-    @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);unregisterReceiver(screen);framebuffer.detach();super.onDestroy();}
-    @Override protected void dump(java.io.FileDescriptor fd,java.io.PrintWriter writer,String[] args){writer.println("PanelFramebufferHold attached="+framebuffer.attached()+" panel="+PanelFramebufferHold.panelSize(this));}
+    @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);unregisterReceiver(screen);super.onDestroy();}
 }

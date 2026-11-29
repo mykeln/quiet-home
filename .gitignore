@@ -22,3 +22,4 @@ art-curation/*candidates.json
 art-curation/*verification.json
 package-audit.csv
 launcher/app/src/main/assets/art/collection/
+art-4k/
